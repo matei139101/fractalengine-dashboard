@@ -9,21 +9,14 @@ pub struct DashboardService {
 }
 
 impl DashboardService {
-    pub fn new() -> Rc<Self> {
+    pub fn new() -> Self {
         let terminal = Terminal::new(CrosstermBackend::new(io::stdout())).unwrap();
 
-        let dashboard_service = Self {
+        Self {
             name: "DashboardService".to_string(),
             terminal: RwLock::new(terminal),
             selected_tab: 0.into(),
-        };
-
-        Rc::new(dashboard_service)
-    }
-
-    pub fn register(self_ptr: Rc<Self>, service_registry: &mut ServiceRegistry) {
-        service_registry.register_service(self_ptr.clone());
-        service_registry.register_lifecycled_service(self_ptr.clone());
+        }
     }
 
     fn handle_input(&self) {
@@ -108,6 +101,12 @@ impl DashboardService {
 impl Service for DashboardService {
     fn get_name(&self) -> &str {
         &self.name
+    }
+
+    fn register(self, service_registry: &mut ServiceRegistry) {
+        let self_ptr = Rc::new(self);
+        service_registry.register_service(self_ptr.clone());
+        service_registry.register_lifecycled_service(self_ptr.clone());
     }
 }
 
