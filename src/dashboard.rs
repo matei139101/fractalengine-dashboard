@@ -23,7 +23,6 @@ impl DashboardService {
         while event::poll(Duration::ZERO).unwrap_or(false) {
             if let Ok(Event::Key(key)) = event::read() {
                 if key.kind == KeyEventKind::Press && key.code == KeyCode::Char('q') {
-                    // Restore the terminal first, or the shell is left in raw mode.
                     ratatui::restore();
                     std::process::exit(0);
                 }
