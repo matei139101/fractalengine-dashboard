@@ -1,5 +1,5 @@
 use std::{io, panic, rc::Rc, sync::{RwLock}, time::Duration};
-use fractalengine::{LifeCycleHook, LogSeverity, Service, ServiceRegistry, log};
+use fractalengine::{Capabilities, LifeCycleHook, LogSeverity, Service, log};
 use ratatui::{Frame, Terminal, crossterm::{event::{self, Event, KeyCode, KeyEventKind}, execute, terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode}}, layout::{Constraint, Direction, Layout, Rect}, prelude::CrosstermBackend, style::{Color, Style}, text::Line, widgets::{Block, Borders, List, ListDirection, ListItem, Tabs}};
 
 pub struct DashboardService {
@@ -102,10 +102,8 @@ impl Service for DashboardService {
         &self.name
     }
 
-    fn register(self, service_registry: &mut ServiceRegistry) {
-        let self_ptr = Rc::new(self);
-        service_registry.register_service(self_ptr.clone());
-        service_registry.register_lifecycled_service(self_ptr.clone());
+    fn capabilities(self_ptr: Rc<Self>) -> Capabilities where Self:Sized + 'static {
+        Capabilities::default().lifecycle(self_ptr)
     }
 }
 
