@@ -1,6 +1,18 @@
-use std::{io, panic, rc::Rc, sync::{RwLock}, time::Duration};
-use fractalengine::{Capabilities, LifeCycleHook, LogSeverity, Service, log};
-use ratatui::{Frame, Terminal, crossterm::{event::{self, Event, KeyCode, KeyEventKind}, execute, terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode}}, layout::{Constraint, Direction, Layout, Rect}, prelude::CrosstermBackend, style::{Color, Style}, text::Line, widgets::{Block, Borders, List, ListDirection, ListItem, Tabs}};
+use fractalengine::{Capabilities, LifeCycleHook, Log, LogSeverity, Service, log};
+use ratatui::{
+    Frame, Terminal,
+    crossterm::{
+        event::{self, Event, KeyCode, KeyEventKind},
+        execute,
+        terminal::{EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode},
+    },
+    layout::{Constraint, Direction, Layout, Rect},
+    prelude::CrosstermBackend,
+    style::{Color, Style},
+    text::Line,
+    widgets::{Block, Borders, Cell, List, ListDirection, ListItem, Row, Table, Tabs},
+};
+use std::{io, panic, rc::Rc, sync::RwLock, time::Duration};
 
 pub struct DashboardService {
     name: String,
@@ -9,12 +21,32 @@ pub struct DashboardService {
 }
 
 impl DashboardService {
-    fn handle_input(&self) {
+    fn handle_input(&self, tab_count: usize) {
         while event::poll(Duration::ZERO).unwrap_or(false) {
             if let Ok(Event::Key(key)) = event::read() {
-                if key.kind == KeyEventKind::Press && key.code == KeyCode::Char('q') {
-                    ratatui::restore();
-                    std::process::exit(0);
+                if key.kind != KeyEventKind::Press {
+                    continue;
+                }
+
+                match key.code {
+                    KeyCode::Char('q') => {
+                        ratatui::restore();
+                        std::process::exit(0);
+                    }
+
+                    KeyCode::Tab => {
+                        if let Ok(mut selected_tab) = self.selected_tab.write() {
+                            *selected_tab = (*selected_tab + 1) % tab_count;
+                        }
+                    }
+
+                    KeyCode::BackTab => {
+                        if let Ok(mut selected_tab) = self.selected_tab.write() {
+                            *selected_tab = (*selected_tab + tab_count - 1) % tab_count;
+                        }
+                    }
+
+                    _ => {}
                 }
             }
         }
@@ -22,7 +54,22 @@ impl DashboardService {
 
     /// Draws the dashboard to the terminal.
     fn draw_terminal(&self) {
-        self.handle_input();
+        let logs = fractalengine::DEBUGGER.get_logs();
+        let statistics = fractalengine::DEBUGGER.get_statistics();
+        let mut statistics: Vec<_> = statistics.into_iter().collect();
+        statistics.sort_by(|a, b| a.name.cmp(&b.name));
+
+        let mut sections = std::collections::BTreeSet::new();
+
+        for statistic in &statistics {
+            sections.insert(statistic.section.clone());
+        }
+
+        let mut tabs = vec!["Logs".to_string()];
+        tabs.extend(sections);
+
+        self.handle_input(tabs.len());
+
         self.terminal
             .write()
             .expect("Program failed to writelock the terminal for logging...")
@@ -42,15 +89,23 @@ impl DashboardService {
                 });
 
                 frame.render_widget(
-                    Tabs::new(vec!["Logs", "Stats"])
+                    Tabs::new(tabs.clone())
                         .select(*selected_tab)
                         .block(Block::default().borders(Borders::ALL)),
                     layout[0],
                 );
 
                 match *selected_tab {
-                    0 => self.render_logs(frame, layout[1]),
-                    1 => {},
+                    0 => self.render_logs(frame, layout[1], logs),
+                    index if index < tabs.len() => {
+                        let section = &tabs[index];
+                        let section_statistics: Vec<_> = statistics
+                            .iter()
+                            .filter(|stat| stat.section == *section)
+                            .collect();
+
+                        self.render_statistics(frame, layout[1], section_statistics);
+                    }
                     _ => {}
                 }
             })
@@ -58,8 +113,7 @@ impl DashboardService {
     }
 
     /// Draws the logs to the terminal.
-    fn render_logs(&self, frame: &mut Frame, layout: Rect) {
-        let mut logs = fractalengine::DEBUGGER.get_logs();
+    fn render_logs(&self, frame: &mut Frame, layout: Rect, mut logs: Vec<Log>) {
         logs.reverse();
 
         let items: Vec<ListItem> = logs
@@ -72,11 +126,11 @@ impl DashboardService {
                     LogSeverity::Critical => Color::Red,
                 };
                 ListItem::new(Line::styled(
-                        format!("[{:?}] {}", log.severity, log.message),
-                        Style::default().fg(color),
-                        ))
+                    format!("[{:?}] {}", log.severity, log.message),
+                    Style::default().fg(color),
+                ))
             })
-        .collect();
+            .collect();
 
         frame.render_widget(
             List::new(items)
@@ -84,6 +138,29 @@ impl DashboardService {
                 .block(Block::default().borders(Borders::ALL).title("Logs")),
             layout,
         );
+    }
+
+    fn render_statistics(
+        &self,
+        frame: &mut Frame,
+        area: Rect,
+        statistics: Vec<&fractalengine::Statistic>,
+    ) {
+        let rows = statistics.iter().map(|stat| {
+            Row::new(vec![
+                Cell::from(stat.name.clone()),
+                Cell::from(stat.value.clone()),
+            ])
+        });
+
+        let table = Table::new(
+            rows,
+            [Constraint::Percentage(50), Constraint::Percentage(50)],
+        )
+        .header(Row::new(vec!["Name", "Value"]).style(Style::default().bold()))
+        .block(Block::default().title("Statistics").borders(Borders::ALL));
+
+        frame.render_widget(table, area);
     }
 }
 
@@ -104,7 +181,10 @@ impl Service for DashboardService {
         &self.name
     }
 
-    fn capabilities(self_ptr: Rc<Self>) -> Capabilities where Self:Sized + 'static {
+    fn capabilities(self_ptr: Rc<Self>) -> Capabilities
+    where
+        Self: Sized + 'static,
+    {
         Capabilities::default().lifecycle(self_ptr)
     }
 }
