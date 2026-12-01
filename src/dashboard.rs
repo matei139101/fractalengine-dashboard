@@ -9,16 +9,6 @@ pub struct DashboardService {
 }
 
 impl DashboardService {
-    pub fn new() -> Self {
-        let terminal = Terminal::new(CrosstermBackend::new(io::stdout())).unwrap();
-
-        Self {
-            name: "DashboardService".to_string(),
-            terminal: RwLock::new(terminal),
-            selected_tab: 0.into(),
-        }
-    }
-
     fn handle_input(&self) {
         while event::poll(Duration::ZERO).unwrap_or(false) {
             if let Ok(Event::Key(key)) = event::read() {
@@ -94,6 +84,18 @@ impl DashboardService {
                 .block(Block::default().borders(Borders::ALL).title("Logs")),
             layout,
         );
+    }
+}
+
+impl Default for DashboardService {
+    fn default() -> Self {
+        let terminal = Terminal::new(CrosstermBackend::new(io::stdout())).unwrap();
+
+        Self {
+            name: "DashboardService".to_string(),
+            terminal: RwLock::new(terminal),
+            selected_tab: 0.into(),
+        }
     }
 }
 
